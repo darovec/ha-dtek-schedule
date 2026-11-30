@@ -41,7 +41,7 @@ class PublicationSensor(CoordinatorEntity[ScheduleCoordinator], SensorEntity):
         day = datetime.now(KYIV).date() + timedelta(days=self._offset)
         schedule = self.coordinator.data
         result = schedule.for_date(day) if schedule is not None else None
-        if result is not None and self.coordinator.stale:
+        if result is not None and (self.coordinator.stale or day in self.coordinator.stale_dates):
             return "stale"
         return result.status if result is not None else "unknown"
 

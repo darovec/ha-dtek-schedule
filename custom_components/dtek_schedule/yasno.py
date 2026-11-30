@@ -100,8 +100,7 @@ def _day(raw: object) -> Day | None:
     slots = raw.get("slots")
     if not isinstance(slots, list) or not 1 <= len(slots) <= 1440:
         return Day(day, "unknown")
-    windows = []
-    end = 0
+    ranges = set()
     for slot in slots:
         if not isinstance(slot, dict):
             return Day(day, "unknown")
@@ -109,12 +108,24 @@ def _day(raw: object) -> Day | None:
         if (
             type(start) is not int
             or type(stop) is not int
-            or not 0 <= start == end < stop <= 1440
+            or not 0 <= start < stop <= 1440
             or not isinstance(kind, str)
             or kind not in SLOTS
         ):
             return Day(day, "unknown")
+        ranges.add((start, stop, kind))
+
+    windows = []
+    end = 0
+    previous_kind = None
+    for start, stop, kind in sorted(ranges):
+        if start > end or (start < end and kind != previous_kind):
+            return Day(day, "unknown")
+        if stop <= end:
+            continue
+        start = end
         end = stop
+        previous_kind = kind
         if kind == "NotPlanned":
             continue
         window = Window(

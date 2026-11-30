@@ -1,14 +1,16 @@
 """Refresh an address mapping and consume the shared schedule feed."""
 
+from datetime import date, datetime, timedelta
 from logging import getLogger
 from time import monotonic
 
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers.start import async_at_started
 from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
-from .const import BINDING_INTERVAL, DOMAIN, UPDATE_INTERVAL
+from .const import BINDING_INTERVAL, DOMAIN, KYIV, UPDATE_INTERVAL
 from .provider import (
     AddressNotFound,
     AddressOption,
@@ -17,6 +19,8 @@ from .provider import (
     Schedule,
     address_key,
 )
+
+from .schedule_events import EVENT_SCHEDULE_UPDATED, ScheduleHistory
 
 _LOGGER = getLogger(__name__)
 
@@ -50,6 +54,38 @@ class ScheduleCoordinator(DataUpdateCoordinator[Schedule]):
         self._binding_expires = 0.0
         self._schedule_key = ""
         self.stale = False
+        self.stale_dates: set[date] = set()
+        self._history = ScheduleHistory(hass, entry) if entry.data.get("source") == "yasno" else None
+        self._pending_events: list[dict] = []
+        self._entities_ready = False
+
+    async def _async_setup(self) -> None:
+        if self._history is not None:
+            await self._history.load()
+
+    @callback
+    def async_entities_ready(self) -> None:
+        if self.config_entry is not None:
+            cancel = async_at_started(self.hass, self._async_enable_events)
+            if cancel is not None:
+                self.config_entry.async_on_unload(cancel)
+
+    @callback
+    def _async_enable_events(self, _hass: HomeAssistant) -> None:
+        self._entities_ready = True
+        self._async_fire_events()
+
+    @callback
+    def _async_fire_events(self) -> None:
+        for event in self._pending_events:
+            self.hass.bus.async_fire(EVENT_SCHEDULE_UPDATED, event)
+        self._pending_events.clear()
+
+    @callback
+    def async_update_listeners(self) -> None:
+        super().async_update_listeners()
+        if self._entities_ready:
+            self._async_fire_events()
 
     async def _async_update_data(self) -> Schedule:
         try:
@@ -65,8 +101,21 @@ class ScheduleCoordinator(DataUpdateCoordinator[Schedule]):
             self.stale = True
             return self.data
         self.stale = False
+        self.stale_dates = set()
         self._schedule_key = self._key
-        return schedule
+        if self._history is None:
+            return schedule
+
+        today = datetime.now(KYIV).date()
+        previous = self._history.days or {}
+        self._pending_events.extend(await self._history.update(schedule.days, today, self._key))
+        days = {day.date: day for day in schedule.days}
+        for date_key in (today, today + timedelta(days=1)):
+            old, incoming = previous.get(date_key), days.get(date_key)
+            if old and (incoming is None or incoming.status == "unknown"):
+                days[date_key] = old
+                self.stale_dates.add(date_key)
+        return Schedule(tuple(days[key] for key in sorted(days)))
 
     async def _resolve(self) -> str:
         if self._street_name and self._house_number:

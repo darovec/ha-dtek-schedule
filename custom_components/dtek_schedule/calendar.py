@@ -36,7 +36,7 @@ class OutageCalendar(CoordinatorEntity[ScheduleCoordinator], CalendarEntity):
         key = "possible_outage" if window.possible else "scheduled_outage"
         default = "Possible outage" if window.possible else "Scheduled outage"
         summary = self._labels.get(f"component.{DOMAIN}.common.{key}", default)
-        if self.coordinator.stale:
+        if self.coordinator.stale or window.start.astimezone(KYIV).date() in self.coordinator.stale_dates:
             suffix = self._labels.get(f"component.{DOMAIN}.common.cached", "cached")
             summary = f"{summary} ({suffix})"
         return CalendarEvent(
@@ -47,7 +47,7 @@ class OutageCalendar(CoordinatorEntity[ScheduleCoordinator], CalendarEntity):
 
     @property
     def extra_state_attributes(self) -> dict[str, bool]:
-        return {"stale": self.coordinator.stale}
+        return {"stale": self.coordinator.stale or bool(self.coordinator.stale_dates)}
 
     def _windows(self):
         if not self.available or self.coordinator.data is None:

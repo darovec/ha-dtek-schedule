@@ -36,4 +36,4 @@ class UpdateProblem(CoordinatorEntity[ScheduleCoordinator], BinarySensorEntity):
 
     @property
     def is_on(self) -> bool:
-        return self.coordinator.stale or not self.coordinator.last_update_success
+        return self.coordinator.stale or bool(self.coordinator.stale_dates) or not self.coordinator.last_update_success
