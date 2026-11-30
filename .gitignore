@@ -1,0 +1,20 @@
+# IDE and operating system
+.idea/
+.vscode/
+.DS_Store
+AGENTS.md
+docs/
+
+# Python bytecode, environments, and tool caches
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# Local Home Assistant test configuration
+.ha-config/
