@@ -1,10 +1,12 @@
 {
   "domain": "dtek_schedule",
   "name": "DTEK Schedule",
-  "codeowners": [],
+  "codeowners": ["@darovec"],
   "config_flow": true,
+  "documentation": "https://github.com/darovec/ha-dtek-schedule#readme",
   "integration_type": "service",
   "iot_class": "cloud_polling",
+  "issue_tracker": "https://github.com/darovec/ha-dtek-schedule/issues",
   "requirements": [],
   "version": "0.1.0"
 }
