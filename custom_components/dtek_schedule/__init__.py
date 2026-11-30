@@ -8,7 +8,7 @@ from homeassistant.exceptions import ConfigEntryError
 from .coordinator import ScheduleCoordinator
 from .provider import providers
 
-PLATFORMS = [Platform.CALENDAR, Platform.SENSOR]
+PLATFORMS = [Platform.BINARY_SENSOR, Platform.CALENDAR, Platform.SENSOR]
 type ScheduleConfigEntry = ConfigEntry[ScheduleCoordinator]
 
 

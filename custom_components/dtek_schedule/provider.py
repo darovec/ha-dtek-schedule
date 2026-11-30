@@ -14,6 +14,23 @@ class ProviderError(Exception):
     """A sanitized source failure."""
 
 
+class TemporaryProviderError(ProviderError):
+    """A transient failure that may allow a cached schedule."""
+
+
+class ProviderCooldown(TemporaryProviderError):
+    """The provider is temporarily paused after a failed request."""
+
+
+class AddressNotFound(ProviderError):
+    """The source could not identify the configured address."""
+
+
+def address_key(label: str) -> str:
+    """Compare directory labels independently of case and spacing."""
+    return " ".join(label.casefold().split())
+
+
 @dataclass(frozen=True)
 class AddressOption:
     id: str

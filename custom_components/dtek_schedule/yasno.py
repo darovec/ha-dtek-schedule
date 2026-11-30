@@ -13,7 +13,16 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.aiohttp_client import async_create_clientsession
 
 from .const import KYIV, UPDATE_INTERVAL
-from .provider import AddressOption, Day, ProviderError, Schedule, Window
+from .provider import (
+    AddressNotFound,
+    AddressOption,
+    Day,
+    ProviderCooldown,
+    ProviderError,
+    Schedule,
+    TemporaryProviderError,
+    Window,
+)
 
 BASE = "https://app.yasno.ua/api/blackout-service/public/shutdowns"
 STREETS = "/addresses/v2/streets"
@@ -156,7 +165,7 @@ class Yasno:
     async def _get(self, path: str, params: Mapping[str, str] | None = None) -> object:
         async with self._request_lock:
             if monotonic() < self._cooldown:
-                raise ProviderError("Source cooling down")
+                raise ProviderCooldown("Source cooling down")
             try:
                 async with self._session.get(
                     BASE + path,
@@ -166,23 +175,33 @@ class Yasno:
                 ) as response:
                     if response.status == 429 or response.status == 503:
                         self._cooldown = monotonic() + _retry_delay(response.headers.get("Retry-After", ""))
-                        raise ProviderError("Source temporarily unavailable")
+                        raise TemporaryProviderError(f"Source temporarily unavailable (HTTP {response.status})")
                     if response.status >= 500:
-                        raise ProviderError("Source server error")
-                    if response.status != 200 or response.content_type != "application/json":
+                        raise TemporaryProviderError(f"Source server error (HTTP {response.status})")
+                    if response.status in (401, 403):
                         self._cooldown = monotonic() + 600
-                        raise ProviderError("Unexpected source response")
+                        raise TemporaryProviderError(f"Source refused access (HTTP {response.status})")
+                    if response.status == 404 and path == GROUP:
+                        raise AddressNotFound("Address lookup returned HTTP 404")
+                    if response.status != 200:
+                        raise ProviderError(f"Unexpected source status (HTTP {response.status})")
+                    if response.content_type != "application/json":
+                        self._cooldown = monotonic() + 600
+                        raise TemporaryProviderError("Source returned a non-JSON response (HTTP 200)")
                     body = bytearray()
                     async for chunk in response.content.iter_chunked(16384):
                         body.extend(chunk)
                         if len(body) > MAX_BYTES:
                             raise ProviderError("Source response too large")
                     data = json.loads(body)
-            except (ClientError, TimeoutError, ValueError, RecursionError):
+            except (ClientError, TimeoutError) as err:
                 self._backoff()
-                raise ProviderError("Source request failed") from None
-            except ProviderError:
-                if self._cooldown <= monotonic():
+                raise TemporaryProviderError(f"Source request failed ({type(err).__name__})") from None
+            except (ValueError, RecursionError):
+                self._backoff()
+                raise ProviderError("Invalid source JSON") from None
+            except ProviderError as err:
+                if self._cooldown <= monotonic() and not isinstance(err, AddressNotFound):
                     self._backoff()
                 raise
             self._failures = 0

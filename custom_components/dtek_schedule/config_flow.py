@@ -1,12 +1,34 @@
 """Configure a source and a Kyiv address."""
 
+from hashlib import sha256
+from logging import getLogger
+
 import voluptuous as vol
 
 from homeassistant.config_entries import SOURCE_RECONFIGURE, ConfigFlow, ConfigFlowResult
 from homeassistant.helpers.selector import SelectSelector, SelectSelectorConfig
 
 from .const import DOMAIN
-from .provider import AddressOption, ProviderError, providers, source_text
+from .provider import (
+    AddressNotFound,
+    AddressOption,
+    ProviderCooldown,
+    ProviderError,
+    address_key,
+    providers,
+    source_text,
+)
+
+_LOGGER = getLogger(__name__)
+
+
+def _source_error(operation: str, err: ProviderError) -> str:
+    if isinstance(err, ProviderCooldown):
+        return "source_cooldown"
+    if isinstance(err, AddressNotFound):
+        return "address_not_found"
+    _LOGGER.warning("Configuration %s failed: %s", operation, err)
+    return "cannot_connect"
 
 
 def _choices(options: list[AddressOption]) -> SelectSelector:
@@ -56,8 +78,8 @@ class DtekScheduleConfigFlow(ConfigFlow, domain=DOMAIN):
             else:
                 try:
                     streets = await self._provider.streets(query)
-                except ProviderError:
-                    errors["base"] = "cannot_connect"
+                except ProviderError as err:
+                    errors["base"] = _source_error("street search", err)
                 else:
                     if streets:
                         self._streets = {street.id: street for street in streets}
@@ -65,7 +87,9 @@ class DtekScheduleConfigFlow(ConfigFlow, domain=DOMAIN):
                     errors["query"] = "no_results"
         return self.async_show_form(
             step_id="search",
-            data_schema=vol.Schema({vol.Required("query"): str}),
+            data_schema=self.add_suggested_values_to_schema(
+                vol.Schema({vol.Required("query"): str}), user_input or {}
+            ),
             errors=errors,
             description_placeholders={"source": self._provider.label},
         )
@@ -99,8 +123,8 @@ class DtekScheduleConfigFlow(ConfigFlow, domain=DOMAIN):
             else:
                 try:
                     houses = await self._provider.houses(self._street.id, query)
-                except ProviderError:
-                    errors["base"] = "cannot_connect"
+                except ProviderError as err:
+                    errors["base"] = _source_error("house search", err)
                 else:
                     if houses:
                         self._houses = {house.id: house for house in houses}
@@ -122,8 +146,8 @@ class DtekScheduleConfigFlow(ConfigFlow, domain=DOMAIN):
                 try:
                     key = await self._provider.resolve(self._street.id, house_id)
                     await self._provider.schedule(key)
-                except ProviderError:
-                    errors["base"] = "cannot_connect"
+                except ProviderError as err:
+                    errors["base"] = _source_error("schedule lookup", err)
                 else:
                     return await self._finish(house_id)
         return self.async_show_form(
@@ -140,14 +164,28 @@ class DtekScheduleConfigFlow(ConfigFlow, domain=DOMAIN):
         )
 
     async def _finish(self, house_id: str) -> ConfigFlowResult:
-        data = {"source": self._source_id, "street_id": self._street.id, "house_id": house_id}
-        unique_id = f"{self._source_id}:{self._street.id}:{house_id}"
+        house = self._houses[house_id]
+        data = {
+            "source": self._source_id,
+            "street_id": self._street.id,
+            "house_id": house_id,
+            "street_name": self._street.label,
+            "house_number": house.label,
+        }
+        normalized_address = f"{address_key(self._street.label)}\0{address_key(house.label)}"
+        unique_id = f"{self._source_id}:{sha256(normalized_address.encode()).hexdigest()}"
         title = self._provider.label
+        current = self._get_reconfigure_entry() if self.source == SOURCE_RECONFIGURE else None
+        legacy_id = f"{self._source_id}:{self._street.id}:{house_id}"
+        if any(
+            entry is not current and entry.unique_id == legacy_id
+            for entry in self._async_current_entries()
+        ):
+            return self.async_abort(reason="already_configured")
         await self.async_set_unique_id(unique_id)
-        if self.source == SOURCE_RECONFIGURE:
-            entry = self._get_reconfigure_entry()
-            if entry.unique_id != unique_id:
+        if current is not None:
+            if current.unique_id != unique_id:
                 self._abort_if_unique_id_configured()
-            return self.async_update_reload_and_abort(entry, unique_id=unique_id, title=title, data=data)
+            return self.async_update_reload_and_abort(current, unique_id=unique_id, title=title, data=data)
         self._abort_if_unique_id_configured()
         return self.async_create_entry(title=title, data=data)

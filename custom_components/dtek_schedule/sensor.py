@@ -12,7 +12,7 @@ from . import ScheduleConfigEntry
 from .const import KYIV
 from .coordinator import ScheduleCoordinator
 
-STATES = ["published", "unpublished", "no_outages", "emergency", "unknown"]
+STATES = ["published", "unpublished", "no_outages", "emergency", "unknown", "stale"]
 
 
 async def async_setup_entry(
@@ -41,6 +41,8 @@ class PublicationSensor(CoordinatorEntity[ScheduleCoordinator], SensorEntity):
         day = datetime.now(KYIV).date() + timedelta(days=self._offset)
         schedule = self.coordinator.data
         result = schedule.for_date(day) if schedule is not None else None
+        if result is not None and self.coordinator.stale:
+            return "stale"
         return result.status if result is not None else "unknown"
 
     async def async_added_to_hass(self) -> None:

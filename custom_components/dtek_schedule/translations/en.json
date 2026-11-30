@@ -43,7 +43,9 @@
       "cannot_connect": "Could not verify the address or retrieve data from the source.",
       "invalid_query": "Enter 3 to 100 characters.",
       "invalid_house_query": "Enter a house number up to 32 characters.",
-      "no_results": "No matches found."
+      "no_results": "No matches found.",
+      "source_cooldown": "The source is temporarily paused after an error. Try again in a few minutes.",
+      "address_not_found": "The source could not find this address. Search for it again."
     },
     "abort": {
       "already_configured": "This address and source are already configured.",
@@ -59,7 +61,8 @@
           "unpublished": "Awaiting publication",
           "no_outages": "No scheduled outages",
           "emergency": "Emergency outages",
-          "unknown": "Unknown"
+          "unknown": "Unknown",
+          "stale": "Cached schedule"
         }
       },
       "tomorrow": {
@@ -69,7 +72,8 @@
           "unpublished": "Awaiting publication",
           "no_outages": "No scheduled outages",
           "emergency": "Emergency outages",
-          "unknown": "Unknown"
+          "unknown": "Unknown",
+          "stale": "Cached schedule"
         }
       }
     },
@@ -77,12 +81,18 @@
       "outages": {
         "name": "Outage schedule"
       }
+    },
+    "binary_sensor": {
+      "update_problem": {
+        "name": "Update problem"
+      }
     }
   },
   "common": {
     "search_street": "Search again",
     "search_house": "Search by house number",
     "possible_outage": "Possible outage",
-    "scheduled_outage": "Scheduled outage"
+    "scheduled_outage": "Scheduled outage",
+    "cached": "cached"
   }
 }
